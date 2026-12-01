@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小白剪輯 · AI 短影音工作室</title>
+<style>
+:root{
+  --bg:#141518; --panel:#1c1d22; --panel2:#24262c; --line:#30333a; --text:#e9eaee; --mute:#9a9ea8;
+  --acc:#22c3a6; --acc2:#1a9c85; --warn:#f5a524; --danger:#e5484d; --sub:#5b8def; --music:#c06ee8;
+  --font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.5 var(--font)}
+button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:#4a4e57;background:#2b2e35}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--acc);border-color:var(--acc);color:#05231d;font-weight:700}
+button.pri:hover{background:#2bd8b8}
+button.danger{color:#ff8e91;border-color:#5a2a2d}
+button.armed{background:var(--danger)!important;border-color:var(--danger)!important;color:#fff!important;font-weight:700}
+button.sm{padding:3px 8px;font-size:12px;border-radius:6px}
+button.rec{background:var(--danger)!important;border-color:var(--danger)!important;color:#fff!important;font-weight:700}
+button.on{background:var(--acc);border-color:var(--acc);color:#05231d;font-weight:700}
+input,select,textarea{font:inherit;color:var(--text);background:#111215;border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+input[type=range]{padding:0;accent-color:var(--acc)}
+input[type=color]{padding:0;width:38px;height:30px}
+input[type=checkbox]{accent-color:var(--acc)}
+label{color:var(--mute);font-size:12px}
+.split{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.hint{color:var(--mute);font-size:12px}
+.box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:12px}
+h3{margin:4px 0 10px;font-size:15px}
+
+#app{display:grid;grid-template-rows:52px 1fr 250px;height:100%}
+header{display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header .brand{font-weight:800;font-size:16px;letter-spacing:.5px}
+header .brand span{color:var(--acc)}
+#main{display:grid;grid-template-columns:340px 1fr 270px;min-height:0}
+#left{display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);min-height:0}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;padding:8px;border-bottom:1px solid var(--line)}
+#tabs button{flex:1 1 30%;padding:6px 4px;font-size:13px}
+#panes{overflow:auto;padding:12px;flex:1}
+.pane{display:none}.pane.show{display:block}
+#center{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;min-height:0;min-width:0}
+#stage{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+#cv{max-width:100%;max-height:100%;background:#000;border-radius:6px;box-shadow:0 6px 30px rgba(0,0,0,.5)}
+#ctrl{margin-top:10px;width:100%}
+#time{font-variant-numeric:tabular-nums;color:var(--mute)}
+#right{background:var(--panel);border-left:1px solid var(--line);padding:12px;overflow:auto}
+
+/* 素材 */
+#drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--mute);margin-bottom:12px;cursor:pointer}
+#drop.over{border-color:var(--acc);color:var(--acc)}
+.mcard{display:grid;grid-template-columns:86px 1fr;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px;margin-bottom:8px}
+.mcard .th{width:86px;height:56px;border-radius:6px;background:#000 center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:22px}
+.mcard .nm{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcard .meta{font-size:11px;color:var(--mute)}
+
+/* 字幕列表 */
+.subrow{display:grid;grid-template-columns:1fr;gap:4px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;margin-bottom:6px}
+.subrow.cur{border-color:var(--sub)}
+.subrow .tm{font-size:11px;color:var(--sub);cursor:pointer;font-variant-numeric:tabular-nums}
+.subrow textarea{resize:vertical;min-height:34px;font-size:13px}
+
+/* 時間軸（多軌） */
+#tl{display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);min-height:0}
+#tlbar{padding:6px 12px;border-bottom:1px solid var(--line)}
+#tlbody{display:grid;grid-template-columns:124px 1fr;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+#tlhead{border-right:1px solid var(--line);font-size:12px;color:var(--mute);background:var(--panel)}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:2px;padding:0 4px 0 8px;border-bottom:1px solid #26282e;white-space:nowrap;overflow:hidden}
+.hrow.main{color:var(--text);font-weight:700}
+.ib{padding:0 3px;border:0;background:none;font-size:13px;line-height:1.6}
+.ib:hover{background:#2b2e35}
+#tlwrap{overflow-x:auto;overflow-y:hidden;position:relative}
+#tlinner{position:relative;min-height:100%}
+#ruler{height:25px;position:relative;border-bottom:1px solid var(--line);cursor:pointer}
+#ruler .tk{position:absolute;top:0;height:100%;border-left:1px solid #3a3d45;font-size:10px;color:var(--mute);padding-left:3px}
+.track{position:relative;border-bottom:1px solid #26282e}
+.track.main{background:rgba(34,195,166,.04)}
+.track.dropover{background:rgba(34,195,166,.14)}
+.clip{position:absolute;top:5px;bottom:5px;border-radius:7px;background:#2c3d39 repeat-x left/auto 100%;border:2px solid #3b5b54;overflow:hidden;cursor:grab;user-select:none;touch-action:none}
+.clip.o{background-color:#2c3852;border-color:#4a6aa0}
+.clip.a{background:#35294a;border-color:#7a52a8}
+.clip.sel{border-color:#fff;box-shadow:0 0 0 1px #fff}
+.clip.dragging{opacity:.75;z-index:20;cursor:grabbing;pointer-events:none}
+.clip .lb{position:absolute;left:12px;bottom:3px;font-size:11px;background:rgba(0,0,0,.65);padding:0 5px;border-radius:4px;white-space:nowrap;pointer-events:none}
+.clip .h{position:absolute;top:0;bottom:0;width:10px;background:rgba(255,255,255,.75);cursor:ew-resize;opacity:0}
+.clip:hover .h,.clip.sel .h{opacity:1}
+.clip .h.l{left:0}.clip .h.r{right:0}
+.tmk{position:absolute;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;background:#1c1d22;border:2px solid #8a8f99;border-radius:5px;z-index:6;cursor:pointer;font-size:11px;display:flex;align-items:center;justify-content:center;color:#ccc}
+.tmk:hover{border-color:#fff}
+.tmk.has{background:var(--warn);border-color:var(--warn);color:#111;font-weight:800}
+.tmk.sel{box-shadow:0 0 0 3px #fff}
+.sblk{position:absolute;top:5px;bottom:5px;background:rgba(91,141,239,.25);border:1px solid var(--sub);border-radius:5px;font-size:11px;padding:0 4px;overflow:hidden;white-space:nowrap;cursor:pointer}
+#playhead{position:absolute;top:0;bottom:0;width:2px;background:#ff5c5c;pointer-events:none;z-index:30}
+#playhead::before{content:"";position:absolute;top:0;left:-5px;border:6px solid transparent;border-top-color:#ff5c5c}
+.empty-tl{position:absolute;left:16px;top:22px;color:var(--mute);font-size:12px;pointer-events:none}
+.mcard[draggable=true]{cursor:grab}
+.tgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:10px}
+#app{grid-template-rows:52px 1fr 290px}
+
+/* 其他 */
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:99}
+.toast{background:#2a2d34;border:1px solid var(--line);border-left:4px solid var(--acc);padding:9px 14px;border-radius:8px;max-width:380px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.toast.warn{border-left-color:var(--warn)}.toast.err{border-left-color:var(--danger)}
+#modal,.mwrap{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:50}
+#modal.show,.mwrap.show{display:flex}
+#modal .card,.mwrap .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;width:460px;max-width:calc(100vw - 32px);max-height:calc(100vh - 40px);overflow:auto}
+.ci{display:flex;gap:8px;padding:5px 0;border-bottom:1px solid #2a2c32;font-size:13px}.ci b{flex:none;width:20px}
+.clip.t{background:#4a3f1c;border-color:#b8962e}
+.kfd{position:absolute;top:50%;width:9px;height:9px;margin:-5px 0 0 -5px;background:#ffd23f;border:1px solid #000;transform:rotate(45deg);pointer-events:none;z-index:2}
+.looks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.looks button{padding:3px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px}
+.looks canvas{width:100%;aspect-ratio:9/12;border-radius:5px;background:#000;display:block}
+.speeds{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.speeds button{padding:3px 7px;font-size:12px}
+.kfrow{display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:2px 0}
+.bar{height:10px;background:#111;border-radius:6px;overflow:hidden;margin:12px 0}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#banner{display:none;position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#24342f;border:1px solid var(--acc);border-radius:10px;padding:10px 14px;z-index:40;gap:30px}
+#banner.show{display:flex;align-items:center}
+#hlGraph{width:100%;height:90px;background:#111215;border-radius:8px;display:block}
+.ratios button{flex:1}
+kbd{background:#2b2e35;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px}
+/* 窄螢幕（平板直放／手機）：改成上下排列 */
+@media (max-width:900px){
+  #app{grid-template-rows:auto auto auto;height:auto}
+  header{flex-wrap:wrap;gap:8px;padding:8px 12px}
+  header .hint{display:none}
+  #main{grid-template-columns:1fr}
+  #center{order:-1;height:62vh}
+  #left,#right{border:0;border-top:1px solid var(--line)}
+  #panes{max-height:none}
+  #tl{height:260px}
+  #tlbar{flex-wrap:wrap}
+}
+#hidden{position:fixed;left:-9999px;top:0;width:2px;height:2px;overflow:hidden}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="row">
+      <button class="pri" id="btnImport">＋ 匯入素材</button>
+      <span class="row" style="gap:6px;margin-left:18px"><button id="btnOpenProj" class="sm">開啟專案</button><button id="btnSaveProj" class="sm">儲存專案</button></span>
+    </div>
+    <div class="brand">小白剪輯 <span>AI</span> <small id="verTag" class="hint" style="font-weight:400"></small></div>
+    <div class="row" style="gap:28px">
+      <div class="row">
+        <button id="btnUndo" title="⌘Z">↶ 復原</button>
+        <button id="btnRedo" title="⇧⌘Z">↷ 重做</button>
+      </div>
+      <button class="pri" id="btnExport">⤓ 匯出影片</button>
+    </div>
+  </header>
+
+  <div id="main">
+    <aside id="left">
+      <div id="tabs">
+        <button data-tab="media" class="on">素材</button>
+        <button data-tab="ai">AI 字幕</button>
+        <button data-tab="hl">智能剪輯</button>
+        <button data-tab="text">文字</button>
+        <button data-tab="music">配樂</button>
+        <button data-tab="out">畫面比例</button>
+      </div>
+      <div id="panes">
+        <!-- 素材 -->
+        <section class="pane show" id="p-media">
+          <div id="drop">把影片／音樂拖到這裡<br><small>或點這裡選檔案（可一次選多個）</small></div>
+          <div id="mediaList"></div>
+          <p class="hint">影片匯入後會自動接到時間軸後面；音樂會自動設為配樂。所有檔案只在這台電腦處理，不會上傳。</p>
+        </section>
+
+        <!-- AI 字幕 -->
+        <section class="pane" id="p-ai">
+          <div id="asrBox">
+          <h3>AI 自動上字幕</h3>
+          <div class="box">
+            <div class="field"><label>辨識模型（第一次使用會下載，之後免下載）</label>
+              <select id="asrModel">
+                <option value="onnx-community/whisper-base">快速（約 200MB，適合清楚的人聲）</option>
+                <option value="onnx-community/whisper-small" selected>準確（約 500MB，中文建議用這個）</option>
+              </select>
+            </div>
+            <div class="field"><label>說話語言</label>
+              <select id="asrLang">
+                <option value="chinese" selected>中文（自動轉繁體）</option>
+                <option value="english">英文</option>
+                <option value="">自動判斷</option>
+              </select>
+            </div>
+            <button class="pri" id="btnASR" style="width:100%">開始辨識時間軸上的影片</button>
+            <div id="asrStatus" class="hint" style="margin-top:8px"></div>
+          </div>
+          </div>
+          <h3>貼講稿自動對齊字幕</h3>
+          <div class="box">
+            <p class="hint" style="margin-top:0">貼上影片裡講的內容，會自動找出說話的段落，把字幕一句一句排上去。不用下載 AI 模型。</p>
+            <textarea id="scriptText" rows="5" style="width:100%" placeholder="大家好，今天開箱的是 Yamaha FG800……"></textarea>
+            <div id="dictPartial" class="hint"></div>
+            <div class="split" style="margin-top:6px"><button id="btnDictate" class="sm" hidden>🎤 用說的輸入</button><button id="btnAlign" class="pri sm">自動對齊成字幕</button></div>
+          </div>
+          <div class="split" style="margin-bottom:8px">
+            <button id="btnSubAdd" class="sm">＋ 在播放位置加一句</button>
+            <button id="btnSubRebuild" class="sm">依目前剪輯重排字幕</button>
+          </div>
+          <div class="split" style="margin-bottom:10px">
+            <button id="btnSrt" class="sm">下載字幕檔 .srt</button>
+            <button id="btnSubClear" class="sm danger">清空字幕</button>
+          </div>
+          <div class="box">
+            <div class="row" style="justify-content:space-between">
+              <div class="field" style="flex:1"><label>字級</label><input type="range" id="subSize" min="24" max="80"></div>
+              <div class="field"><label>顏色</label><input type="color" id="subColor"></div>
+            </div>
+            <div class="field"><label>上下位置</label><input type="range" id="subPos" min="0.5" max="0.95" step="0.01"></div>
+            <label class="row"><input type="checkbox" id="subBox"> 字幕加黑色底框（比較好讀）</label>
+            <div class="row" style="margin-top:8px">
+              <div class="field" style="flex:1"><label>字幕樣式</label><select id="subStyle"><option value="box">一般</option><option value="karaoke">卡拉 OK（逐字變色）</option><option value="pop">彈出</option><option value="chunk">大字分段（短影音風）</option></select></div>
+              <div class="field"><label>強調色</label><input type="color" id="subHl"></div>
+            </div>
+          </div>
+          <div id="subList"></div>
+        </section>
+
+        <!-- 演奏精華 -->
+        <section class="pane" id="p-hl">
+          <h3>自動剪掉停頓</h3>
+          <div class="box">
+            <p class="hint" style="margin-top:0">找出沒聲音、沒講話的地方自動剪掉，適合開箱、講解影片。</p>
+            <div class="field"><label>多安靜算停頓</label>
+              <select id="silThr"><option value="auto" selected>自動判斷（建議）</option><option value="-45">寬鬆：只剪很安靜的地方</option><option value="-35">標準</option><option value="-28">嚴格：小聲的也剪</option></select></div>
+            <div class="row">
+              <div class="field" style="flex:1"><label>停頓超過幾秒才剪</label><input type="number" id="silMin" value="0.6" min="0.2" max="5" step="0.1"></div>
+              <div class="field" style="flex:1"><label>前後保留（秒）</label><input type="number" id="silPad" value="0.15" min="0" max="1" step="0.05"></div>
+            </div>
+            <label class="row" style="margin-bottom:10px"><input type="checkbox" id="silSel"> 只處理目前選取的片段</label>
+            <button class="pri" id="btnSil" style="width:100%">分析並剪掉停頓</button>
+            <div id="silInfo" class="hint" style="margin-top:8px"></div>
+          </div>
+          <h3>演奏／試音自動找精華</h3>
+          <p class="hint">分析音量起伏和音符密度，挑出最精彩的段落，可以自動對齊節拍切點。</p>
+          <div class="box">
+            <div class="field"><label>要分析的影片</label><select id="hlSrc"></select></div>
+            <div class="row">
+              <div class="field" style="flex:1"><label>每段長度（秒）</label><input type="number" id="hlLen" value="15" min="3" max="180"></div>
+              <div class="field" style="flex:1"><label>挑幾段</label><input type="number" id="hlCount" value="1" min="1" max="8"></div>
+            </div>
+            <label class="row" style="margin-bottom:10px"><input type="checkbox" id="hlBeat" checked> 切點對齊節拍</label>
+            <button class="pri" id="btnHL" style="width:100%">分析精華</button>
+          </div>
+          <div id="hlResult" style="display:none">
+            <canvas id="hlGraph" width="600" height="180"></canvas>
+            <div id="hlInfo" class="hint" style="margin:6px 0 10px"></div>
+            <div class="split">
+              <button id="btnHLReplace">取代整條時間軸</button>
+              <button id="btnHLAppend" class="pri">加到時間軸後面</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 字卡文字 -->
+        <section class="pane" id="p-text">
+          <h3>一鍵帶貨包裝</h3>
+          <div class="box" id="aiCopyBox" hidden>
+            <b>✨ Claude 幫你寫文案</b>
+            <p class="hint">填好下面的商品名稱後按這裡，Claude 會寫好價格標語、賣點、結尾引導和口播講稿，填進欄位。用的是你自己的 Claude 帳號額度。</p>
+            <div class="field"><label>補充說明（可空白）</label><input id="aiNote" placeholder="例如：適合初學者、送調音器"></div>
+            <label class="row" style="margin-bottom:8px"><input type="checkbox" id="aiFrame" checked> 讓 Claude 看目前的影片畫面</label>
+            <button id="btnAiCopy" style="width:100%">✨ 幫我寫文案</button>
+            <div id="aiCopyStatus" class="hint" style="margin-top:6px"></div>
+          </div>
+          <div class="box">
+            <div class="field"><label>商品名稱</label><input id="pkName" placeholder="Yamaha FG800 民謠吉他"></div>
+            <div class="field"><label>價格／優惠</label><input id="pkPrice" placeholder="限時特價 $6,980"></div>
+            <div class="field"><label>賣點（一行一個，會依序出現）</label><textarea id="pkPoints" rows="3" placeholder="雲杉單板面板&#10;附原廠琴袋&#10;免運＋保固一年"></textarea></div>
+            <div class="field"><label>結尾引導</label><input id="pkEnd" value="點下方連結立即購買 👇"></div>
+            <label class="row"><input type="checkbox" id="pkSfx" checked> 文字出現時加提示音效</label>
+            <label class="row" style="margin-bottom:10px"><input type="checkbox" id="pkLook" checked> 主影片套用「商品亮白」調色、慢慢放大、淡入淡出轉場</label>
+            <button class="pri" id="btnPack" style="width:100%">一鍵套用</button>
+            <p class="hint" style="margin-bottom:0">再按一次會先清掉上次一鍵加的文字和音效再重新產生，按 ⌘Z 可以還原。</p>
+          </div>
+          <h3>加文字</h3>
+          <div class="box">
+            <div class="tgrid" id="textPresets"></div>
+            <p class="hint" style="margin:0">加在播放頭的位置。加好後可以在預覽畫面直接拖位置，右邊改內容、樣式、動畫。</p>
+          </div>
+          <h3>開頭字卡（商品名稱）</h3>
+          <div class="box">
+            <div class="field"><label>主標題（例：Yamaha FG800 民謠吉他）</label><input id="tTitle" placeholder="商品名稱"></div>
+            <div class="field"><label>副標題（例：限時特價 $6,980／單板面板）</label><input id="tSub" placeholder="價格或賣點"></div>
+            <div class="row">
+              <div class="field" style="flex:1"><label>顯示秒數</label><input type="number" id="tDur" min="1" max="15" step="0.5"></div>
+              <div class="field"><label>底色</label><input type="color" id="tColor"></div>
+            </div>
+          </div>
+          <h3>浮水印</h3>
+          <div class="box">
+            <div class="field"><label>右下角文字（例：店名、LINE ID）</label><input id="tWm" placeholder="不填就不顯示"></div>
+          </div>
+          <button id="btnTemplate" style="width:100%">套用「商品短影音」範本（直式＋模糊背景＋字卡）</button>
+        </section>
+
+        <!-- 配樂 -->
+        <section class="pane" id="p-music">
+          <h3>配樂與聲音</h3>
+          <div class="box">
+            <div class="field"><label>選一個素材當配樂（影片也可以，只取它的聲音）</label><select id="musicSrc"></select></div>
+            <label class="row" style="margin-bottom:8px"><input type="checkbox" id="musicMuteMain"> 同時把主影片的原聲關掉</label>
+            <button class="pri" id="btnAddMusic" style="width:100%">加到音訊軌（從開頭開始）</button>
+            <p class="hint">配樂比影片短會自動重複接上，結尾自動淡出。之後可以在時間軸上拖曳、修剪。</p>
+          </div>
+          <div class="box">
+            <div class="field"><label>主影片原聲音量 <b id="vOrig"></b></label><input type="range" id="origVol" min="0" max="2" step="0.05"></div>
+            <p class="hint">單一片段的音量、淡入淡出：點時間軸上的片段，在右邊調整。<br>想讓影片的聲音單獨移動：選片段後按時間軸上的「分離音訊」。</p>
+          </div>
+          <div class="box">
+            <b>錄旁白</b>
+            <p class="hint">按下後倒數 3 秒，影片會從播放頭開始播，邊看邊講；再按一次停止，錄好的聲音會放到音訊軌。建議戴耳機，避免錄到喇叭的聲音。</p>
+            <label class="row" style="margin-bottom:8px"><input type="checkbox" id="voMute"> 錄音時喇叭靜音（沒有耳機時勾選）</label>
+            <button id="btnVO" style="width:100%">🎙 開始錄旁白</button>
+          </div>
+          <div class="box">
+            <label class="row" style="margin-bottom:6px"><input type="checkbox" id="duckOn"> 有人說話時，配樂自動變小（避讓）</label>
+            <div class="field"><label>變小到 <b id="vDuck"></b></label><input type="range" id="duckLevel" min="0.1" max="0.8" step="0.05"></div>
+            <p class="hint" style="margin:0">影片原聲、分離出來的人聲都算「說話」。個別配樂片段可以在右邊關掉避讓。</p>
+          </div>
+          <div class="box">
+            <b>片段卡點</b>
+            <p class="hint">把主影片每個片段的結尾，對齊到音訊軌上音樂最近的節拍。</p>
+            <button id="btnBeatSnap" style="width:100%">讓片段對齊配樂節拍</button>
+          </div>
+        </section>
+
+        <!-- 輸出 -->
+        <section class="pane" id="p-out">
+          <h3>畫面比例</h3>
+          <div class="row ratios" id="ratioBtns" style="margin-bottom:12px">
+            <button data-r="9:16">9:16 直式<br><small>Reels／抖音</small></button>
+            <button data-r="1:1">1:1<br><small>蝦皮主圖</small></button>
+            <button data-r="4:5">4:5<br><small>IG 貼文</small></button>
+            <button data-r="16:9">16:9<br><small>YouTube</small></button>
+          </div>
+          <div class="field"><label>橫式影片放進直式畫面時</label>
+            <select id="fit">
+              <option value="blur">模糊背景（完整畫面＋上下模糊）</option>
+              <option value="crop">裁切填滿（可在右側調整位置）</option>
+              <option value="fit">黑邊（完整畫面）</option>
+            </select>
+          </div>
+          <label class="row" style="margin-bottom:12px"><input type="checkbox" id="monitor"> 匯出時從喇叭播出聲音</label>
+          <p class="hint">匯出會「即時播放錄製」，1 分鐘的影片約需 1 分鐘。匯出時請停留在這個分頁。</p>
+        </section>
+      </div>
+    </aside>
+
+    <section id="center">
+      <div id="stage"><canvas id="cv" width="720" height="1280"></canvas></div>
+      <div id="ctrl" class="split">
+        <div class="row">
+          <button id="btnHome" title="回到開頭">⏮</button>
+          <button id="btnPlay" class="pri" style="min-width:86px">▶ 播放</button>
+          <span id="time">00:00.0 / 00:00.0</span>
+        </div>
+        <span class="hint"><kbd>空白鍵</kbd> 播放　<kbd>S</kbd> 分割　<kbd>←</kbd><kbd>→</kbd> 微調</span>
+      </div>
+    </section>
+
+    <aside id="right"><div id="props"></div></aside>
+  </div>
+
+  <section id="tl">
+    <div id="tlbar" class="split">
+      <div class="row">
+        <button id="btnSplit">✂ 分割 (S)</button>
+        <button id="btnLeft">◀ 往前移</button>
+        <button id="btnRight">往後移 ▶</button>
+        <button id="btnDetach">分離音訊</button>
+        <button id="btnVO2" title="錄旁白">🎙 錄音</button>
+      </div>
+      <div class="row" style="gap:26px">
+        <div class="row"><button id="btnAddV" class="sm">＋ 影片軌</button><button id="btnAddA" class="sm">＋ 音訊軌</button></div>
+        <div class="row"><label>縮放</label><input type="range" id="tlZoom" min="0.5" max="10" step="0.1" value="1" style="width:110px"></div>
+        <button id="btnDel" class="danger">🗑 刪除</button>
+      </div>
+    </div>
+    <div id="tlbody">
+      <div id="tlhead"></div>
+      <div id="tlwrap"><div id="tlinner">
+        <div id="ruler"></div>
+        <div id="rows"></div>
+        <div id="playhead"></div>
+      </div></div>
+    </div>
+  </section>
+</div>
+
+<div id="banner">
+  <span>找到這些素材上次的剪輯進度，要接著剪嗎？</span>
+  <div class="row" style="gap:30px"><button id="btnRestoreNo" class="sm">不用，重新開始</button><button id="btnRestoreYes" class="pri sm">還原上次進度</button></div>
+</div>
+
+<div id="modal"><div class="card">
+  <h3 id="mTitle">匯出中…</h3>
+  <div class="bar"><i id="mBar"></i></div>
+  <div id="mText" class="hint">請停留在這個分頁，切走會讓影片卡頓。</div>
+  <div class="split" style="margin-top:14px"><span></span><button id="btnCancelExport" class="danger">取消匯出</button></div>
+</div></div>
+
+<div id="chk" class="mwrap"><div class="card">
+  <h3>匯出前檢查</h3>
+  <div id="chkList"></div>
+  <label class="row" id="normRow" style="margin-top:8px"><input type="checkbox" id="normOn" checked> 自動把音量調到短影音平台的標準</label>
+  <div class="split" style="margin-top:16px"><button id="chkBack">返回修改</button><button id="chkGo" class="pri">開始匯出</button></div>
+</div></div>
+<input type="file" id="file" multiple accept="video/*,audio/*" hidden>
+<input type="file" id="projFile" multiple accept=".json,application/json,video/*,audio/*" hidden>
+<div id="hidden"></div>
+<div id="toasts"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
