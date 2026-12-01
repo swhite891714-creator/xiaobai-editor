@@ -34,8 +34,10 @@ function armed(btn, action, label = '再按一次確認') {
 }
 // 線上版（claude.ai 頁面）不能直接下載，要透過平台的 downloads 功能
 const ONLINE = !!window.__ONLINE_ARTIFACT;
+// 公開的兩個版本（claude.ai、GitHub 網頁版）不提供 AI 語音辨識字幕，只有自己電腦上的版本保留
+const PUBLIC = ONLINE || /github\.io$/.test(location.hostname);
 // 兩個版本共用同一份程式；每次更新都改這個版本號，兩邊畫面右上會顯示，方便確認是不是同一版
-const APP_VERSION = 'v3.5 · 2026-12-01';
+const APP_VERSION = 'v3.6 · 2026-12-01';
 async function download(blob, name) {
   if (ONLINE) {
     const dl = window.claude?.use ? await window.claude.use('downloads') : null;
@@ -902,7 +904,7 @@ function fillToEnd(c) {
 
 // ================= 時間軸 =================
 const tlwrap = $('#tlwrap'), tlinner = $('#tlinner');
-const ROWH = { main: 72, video: 58, audio: 46, text: 36, sub: 34 };
+const ROWH = { main: 80, video: 64, audio: 52, text: 40, sub: 34 };
 let lockPps = 0;
 function calcPps() {
   if (lockPps) { pps = lockPps; return; }
@@ -975,8 +977,10 @@ function rowAt(y) {
 function markRow(tr) { $$('#rows .track').forEach(el => el.classList.toggle('dropover', !!tr && el.dataset.track === tr.id)); }
 
 $('#ruler').addEventListener('pointerdown', e => {
-  seek(xToT(e));
-  const mv = ev => seek(xToT(ev)), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  e.preventDefault(); seek(xToT(e));
+  let pend = null, r = 0;
+  const mv = ev => { pend = ev; if (!r) r = requestAnimationFrame(() => { r = 0; seek(xToT(pend)); }); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 });
 $('#rows').addEventListener('pointerdown', e => {
@@ -1002,7 +1006,11 @@ function startTrim(e, c, side) {
     if (xe <= o.start + 1e-6) lo = Math.max(lo, xe);
     if (xs >= o.start + (o.out - o.in) / sp - 1e-6) hi = Math.min(hi, xs);
   }
-  const mv = ev => {
+  document.body.classList.add('dragging-ui');
+  let pend = null, rafT = 0;
+  const mv = ev => { pend = ev; if (!rafT) rafT = requestAnimationFrame(apply); };
+  const apply = () => {
+    rafT = 0; const ev = pend; if (!ev) return;
     const d = (ev.clientX - x0) / lockPps; // 時間軸上的秒數
     if (side === 'l') {
       let ni = clamp(o.in + d * sp, 0, c.out - 0.2 * sp);
@@ -1015,9 +1023,9 @@ function startTrim(e, c, side) {
     }
     const it = layout().find(i => i.c === c);
     T = side === 'l' ? it.start : Math.max(it.start, it.end - 0.04);
-    syncMedia(false); renderTimeline(); draw(); updateTime(); renderProps();
+    syncMedia(false); renderTimeline(); draw(); updateTime();
   };
-  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); lockPps = 0; changed(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (rafT) { cancelAnimationFrame(rafT); apply(); } document.body.classList.remove('dragging-ui'); lockPps = 0; changed(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
 // 點選片段：一般點＝只選這段；⌘／Ctrl 點＝加選或取消；Shift 點＝同一軌整排選起來
@@ -1075,16 +1083,30 @@ function snapStart(c, s) {
   }
   return Math.max(0, best);
 }
+function showSnap(t) {
+  let ln = $('#snapline'); if (!ln) { tlinner.insertAdjacentHTML('beforeend', '<div id="snapline"></div>'); ln = $('#snapline'); }
+  if (t == null) { ln.style.display = 'none'; return; }
+  ln.style.left = t * pps + 'px'; ln.style.display = 'block';
+}
 function startDrag(e, c, blk) {
   const it0 = layout().find(i => i.c === c), tr0 = track(c.trackId);
   const x0 = e.clientX, y0 = e.clientY; let moved = false;
   const mv = ev => {
     const dx = ev.clientX - x0, dy = ev.clientY - y0;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) moved = true;
-    if (moved) { blk.style.transform = `translate(${dx}px,${dy}px)`; blk.classList.add('dragging'); markRow(rowAt(ev.clientY)); }
+    if (!moved && Math.hypot(dx, dy) > 3) { moved = true; blk.classList.add('dragging'); document.body.classList.add('dragging-ui'); }
+    if (!moved) return;
+    const target = rowAt(ev.clientY) || tr0; markRow(target);
+    let sx = dx;
+    if (!target.main) {
+      // 自由軌：拖曳時就吸附到播放頭、其他片段的頭尾，並顯示黃色虛線
+      const raw = Math.max(0, it0.start + dx / pps), ns = snapStart(c, raw);
+      sx = (ns - it0.start) * pps;
+      showSnap(Math.abs(ns - raw) > 1e-6 ? (layout().some(i => i.c !== c && (Math.abs(i.start - ns) < 1e-6 || Math.abs(i.end - ns) < 1e-6)) || Math.abs(T - ns) < 1e-6 || ns === 0 ? ns : ns + clen(c)) : null);
+    } else showSnap(null);
+    blk.style.transform = `translate(${sx}px,${dy}px)`;
   };
   const up = ev => {
-    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); markRow(null);
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); markRow(null); showSnap(null); document.body.classList.remove('dragging-ui');
     if (!moved) { clickSelect(c, ev); return; }
     const target = rowAt(ev.clientY) || tr0;
     const isText = tr0.kind === 'text';
@@ -1490,10 +1512,7 @@ function transcribe(pcm, model, language, onStatus) {
 const JUNK = /Amara|不吝|點點欄目|点点栏目|订阅|訂閱|打赏|打賞|明镜|明鏡|索兰娅|字幕由|字幕志愿|请不吝|請不吝/;
 const BRACKET = /^\s*([\(\[（【「].*[\)\]）】」]|[\s♪♫…\.。，,!！?？-]+)\s*$/;
 $('#btnASR').onclick = async () => {
-  if (ONLINE) {
-    $('#asrStatus').textContent = '線上預覽版還不能自動辨識：AI 模型要從 Hugging Face 下載，claude.ai 的頁面不允許。請用「在播放位置加一句」手動上字幕，或用電腦上的完整版。';
-    return toast('線上預覽版暫時不能 AI 辨識，可以手動加字幕', 'warn', 6000);
-  }
+  if (PUBLIC) return toast('這個版本不提供 AI 辨識，請用手動輸入或貼講稿', 'warn');
   if (asrBusy) return;
   const ids = [...new Set(S.clips.filter(c => c.mediaId && track(c.trackId)?.kind === 'video').map(c => c.mediaId))].filter(id => media(id)?.type === 'video');
   if (!ids.length) return toast('時間軸上還沒有影片', 'warn');
@@ -1989,17 +2008,70 @@ $('#btnAlign').onclick = async () => {
   finally { btn.disabled = false; btn.textContent = '自動對齊成字幕'; }
 };
 
+// ================= 手動輸入字幕：一句接一句 =================
+$('#subQuick').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return; // 注音選字時的 Enter 不算
+  e.preventDefault();
+  const text = e.target.value.trim(); if (!text) return;
+  if (!S.clips.length) return toast('先匯入影片', 'warn');
+  const dur = clamp([...text].length * 0.28, 1.2, 6);
+  let start = T; const tot = total();
+  if (start >= tot - 0.2) return toast('播放頭已經在影片結尾，先把播放頭移到要加字幕的地方', 'warn');
+  const end = Math.min(start + dur, tot);
+  mut(() => { S.subs.push({ start, end, text }); S.subs.sort((a, b) => a.start - b.start); });
+  e.target.value = '';
+  seek(end);
+  setTimeout(() => $('#subQuick').focus(), 0);
+});
+// ================= 貼講稿＋跟著播放打點 =================
+const scriptPieces = () => $('#scriptText').value.trim().split('\n').map(x => x.trim()).filter(Boolean).flatMap(line => splitSub(0, 1, line).map(p => p.text)).filter(Boolean);
+let tap = null;
+function tapShow() {
+  if (!tap) { $('#tapStatus').textContent = ''; return; }
+  const now = tap.cur ? `正在：「${tap.cur.text}」` : '準備好了，聽到第一句開始時按 Enter';
+  const next = tap.i < tap.pieces.length ? `　下一句：「${tap.pieces[tap.i]}」` : '　（這是最後一句，講完按 Enter 或 Esc）';
+  $('#tapStatus').textContent = `${tap.out.length + (tap.cur ? 1 : 0)} / ${tap.pieces.length}　${now}${next}`;
+}
+function tapPress() {
+  if (!tap) return;
+  if (tap.cur) { tap.cur.end = Math.max(T, tap.cur.start + 0.3); tap.out.push(tap.cur); tap.cur = null; }
+  if (tap.i < tap.pieces.length) tap.cur = { start: T, text: tap.pieces[tap.i++] };
+  else return finishTap();
+  tapShow();
+}
+function finishTap() {
+  if (!tap) return;
+  if (tap.cur) { tap.cur.end = Math.max(T, tap.cur.start + 0.3); tap.out.push(tap.cur); }
+  const out = tap.out; tap = null; onEnd = null; stop();
+  $('#btnTap').textContent = '▶ 跟著播放打點'; $('#btnTap').classList.remove('rec'); tapShow();
+  if (!out.length) return toast('沒有打到任何一句', 'warn');
+  const had = S.subs.length;
+  mut(() => { S.subs = out; });
+  toast(`已排好 ${out.length} 句字幕${had ? '（原本的字幕被取代，可按 ⌘Z 還原）' : ''}`, had ? 'warn' : 'info', 5000);
+}
+$('#btnTap').onclick = async () => {
+  if (tap) return tapPress();
+  const pieces = scriptPieces();
+  if (!pieces.length) return toast('先在上面貼上講稿（一行一句，或用標點分開）', 'warn');
+  if (!S.clips.length) return toast('先匯入影片', 'warn');
+  document.activeElement?.blur();
+  tap = { pieces, i: 0, out: [], cur: null };
+  $('#btnTap').textContent = '⏎ 下一句'; $('#btnTap').classList.add('rec');
+  tapShow();
+  if (T >= total() - 0.2) T = 0;
+  onEnd = finishTap;
+  await play();
+  toast('播放中：每聽到新的一句就按 Enter，按 Esc 結束', 'info', 4000);
+};
+
 // ================= 公開版：用 Claude 寫文案、語音輸入（取代 AI 語音辨識） =================
 let sampleFn = null;
-if (ONLINE) {
-  $('#asrBox').hidden = true; $('[data-tab=ai]').textContent = '字幕';
-  (async () => {
-    if (!window.claude?.use) return;
-    const [sm, dict] = await Promise.all([window.claude.use('sample').catch(() => null), window.claude.use('dictation').catch(() => null)]);
-    if (sm) { sampleFn = sm; $('#aiCopyBox').hidden = false; }
-    if (dict) setupDictation(dict);
-  })();
-}
+if (PUBLIC) { $('#asrBox').hidden = true; $('[data-tab=ai]').textContent = '字幕'; }
+if (ONLINE) (async () => {
+  if (!window.claude?.use) return;
+  const sm = await window.claude.use('sample').catch(() => null);
+  if (sm) { sampleFn = sm; $('#aiCopyBox').hidden = false; }
+})();
 function setupDictation(d) {
   const b = $('#btnDictate'); b.hidden = false; let on = false;
   d.onFinal(({ text }) => { const ta = $('#scriptText'); ta.value += ta.value ? text : text.trimStart(); });
@@ -2183,6 +2255,7 @@ $('#btnDel').onclick = e => { const n = selIds().size; if (!sel && !n) return to
 $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
 let delArmed = 0;
 addEventListener('keydown', e => {
+  if (tap) { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); tapPress(); return; } if (e.key === 'Escape') { e.preventDefault(); finishTap(); return; } if (e.code === 'Space') { e.preventDefault(); return; } }
   if ($('#help').classList.contains('show')) { if (e.key === 'Escape') $('#help').classList.remove('show'); return; }
   if (tourI >= 0) { if (e.key === 'Escape') endTour(); return; }
   if ($('#modal').classList.contains('show') || $('#chk').classList.contains('show')) return;
@@ -2305,11 +2378,13 @@ const HELP = [
     </ul>` },
   { id: 'subs', t: '字幕', h: `
     <ul>
-      ${ONLINE ? '' : '<li><b>AI 自動上字幕</b>：「AI 字幕」分頁按「開始辨識」，第一次會下載模型（約 200～500MB），會自動轉成繁體。</li>'}
-      <li><b>貼講稿自動對齊</b>：把講的內容貼上，按「自動對齊成字幕」，會找出說話的段落把字幕排上去。${ONLINE ? '也可以按「🎤 用說的輸入」。' : ''}</li>
+      <li><b>手動輸入</b>：在「輸入一句字幕」打字按 Enter，會加在播放頭位置，播放頭自動移到句尾，可以一句接一句打。</li>
+      <li><b>貼講稿＋跟著播放打點</b>（時間最準）：貼上講稿，按「▶ 跟著播放打點」，影片開始播放，每聽到新的一句就按 ${K('Enter')}，按 ${K('Esc')} 結束。</li>
+      <li><b>貼講稿自動對齊</b>：依聲音大小找出說話的段落，自動把講稿排上去，排完再微調。</li>
+      ${PUBLIC ? '' : '<li><b>AI 自動上字幕</b>（只有電腦版）：「AI 字幕」分頁按「開始辨識」，第一次會下載模型。辨識可能有錯字，請記得檢查。</li>'}
       <li>每句字幕都可以修改文字，或用「起點／終點←播放頭」對準時間。</li>
       <li><b>字幕樣式</b>：一般、卡拉 OK（逐字變色）、彈出、大字分段，可以選強調色。</li>
-      <li>剪輯改過之後，按「依目前剪輯重排字幕」讓 AI 字幕重新對齊。</li>
+      ${PUBLIC ? '' : '<li>剪輯改過之後，按「依目前剪輯重排字幕」讓 AI 字幕重新對齊。</li>'}
       <li>「下載字幕檔」可以存成 .srt，上傳到 YouTube 用。</li>
     </ul>` },
   { id: 'smart', t: '智能剪輯（剪停頓、找精華）', h: `
@@ -2388,7 +2463,7 @@ const TIPS = {
   '#cv': '預覽畫面：文字和子母畫面可以直接拖曳位置',
 };
 for (const [sel2, tip] of Object.entries(TIPS)) { const el = $(sel2); if (el && !el.title) el.title = tip; else if (el) el.title = tip; }
-$$('#tabs button').forEach(b => { b.title = { media: '匯入的影片和音樂', ai: '自動上字幕、手動編輯字幕', hl: '自動剪掉停頓、找演奏精華', text: '加文字、開頭字卡、一鍵帶貨包裝', music: '配樂、錄旁白、自動避讓、卡點', out: '畫面比例和匯出設定' }[b.dataset.tab] || ''; });
+$$('#tabs button').forEach(b => { b.title = { media: '匯入的影片和音樂', ai: PUBLIC ? '手動輸入字幕、貼講稿對齊、打點' : 'AI 上字幕、手動輸入、貼講稿對齊', hl: '自動剪掉停頓、找演奏精華', text: '加文字、開頭字卡、一鍵帶貨包裝', music: '配樂、錄旁白、自動避讓、卡點', out: '畫面比例和匯出設定' }[b.dataset.tab] || ''; });
 const TIP_DEFAULT = '空白鍵 播放　S 分割　Delete 兩下 刪除　⌘Z 復原　? 使用說明';
 $('#tipbar').textContent = TIP_DEFAULT;
 document.addEventListener('mouseover', e => {

@@ -88,7 +88,7 @@ header .brand span{color:var(--acc)}
 .marquee{position:fixed;border:1px dashed #22c3a6;background:rgba(34,195,166,.12);z-index:60;pointer-events:none}
 .clip.dragging{opacity:.75;z-index:20;cursor:grabbing;pointer-events:none}
 .clip .lb{position:absolute;left:12px;bottom:3px;font-size:11px;background:rgba(0,0,0,.65);padding:0 5px;border-radius:4px;white-space:nowrap;pointer-events:none}
-.clip .h{position:absolute;top:0;bottom:0;width:10px;background:rgba(255,255,255,.75);cursor:ew-resize;opacity:0}
+.clip .h{position:absolute;top:0;bottom:0;width:12px;background:rgba(255,255,255,.8);cursor:ew-resize;opacity:.3}
 .clip:hover .h,.clip.sel .h{opacity:1}
 .clip .h.l{left:0}.clip .h.r{right:0}
 .tmk{position:absolute;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;background:#1c1d22;border:2px solid #8a8f99;border-radius:5px;z-index:6;cursor:pointer;font-size:11px;display:flex;align-items:center;justify-content:center;color:#ccc}
@@ -154,6 +154,11 @@ kbd{background:#2b2e35;border:1px solid var(--line);border-radius:4px;padding:0 
 #tourHole{position:fixed;display:none;z-index:70;border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.62);outline:2px solid var(--acc);pointer-events:none;transition:all .25s}
 #tourBubble{position:fixed;display:none;z-index:71;width:320px;max-width:calc(100vw - 24px);background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.5);line-height:1.7}
 @media (max-width:700px){.help-body{grid-template-columns:1fr}#helpNav{flex-direction:row;flex-wrap:wrap;border:0;max-height:90px}}
+body{-webkit-user-select:none;user-select:none}
+input,textarea,select,#helpContent,#helpContent *{-webkit-user-select:text;user-select:text}
+body.dragging-ui,body.dragging-ui *{cursor:grabbing!important}
+#snapline{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed #ffd23f;display:none;z-index:25;pointer-events:none}
+#rows{touch-action:none}
 #hidden{position:fixed;left:-9999px;top:0;width:2px;height:2px;overflow:hidden}
 </style>
 </head>
@@ -215,12 +220,19 @@ kbd{background:#2b2e35;border:1px solid var(--line);border-radius:4px;padding:0 
             <div id="asrStatus" class="hint" style="margin-top:8px"></div>
           </div>
           </div>
-          <h3>貼講稿自動對齊字幕</h3>
+          <h3>手動輸入字幕</h3>
+          <div class="box">
+            <input id="subQuick" placeholder="輸入一句字幕，按 Enter 加在播放頭位置" style="width:100%">
+            <p class="hint" style="margin-bottom:0">按 Enter 加入後，播放頭會自動移到這句的結尾，可以接著打下一句。每句的時間在下面清單都能再微調。</p>
+          </div>
+          <h3>貼講稿：自動對齊或跟著播放打點</h3>
           <div class="box">
             <p class="hint" style="margin-top:0">貼上影片裡講的內容，會自動找出說話的段落，把字幕一句一句排上去。不用下載 AI 模型。</p>
             <textarea id="scriptText" rows="5" style="width:100%" placeholder="大家好，今天開箱的是 Yamaha FG800……"></textarea>
             <div id="dictPartial" class="hint"></div>
-            <div class="split" style="margin-top:6px"><button id="btnDictate" class="sm" hidden>🎤 用說的輸入</button><button id="btnAlign" class="pri sm">自動對齊成字幕</button></div>
+            <div class="split" style="margin-top:6px"><button id="btnTap" class="sm">▶ 跟著播放打點</button><button id="btnAlign" class="pri sm">自動對齊成字幕</button></div>
+            <div id="tapStatus" class="hint" style="margin-top:6px"></div>
+            <p class="hint" style="margin-bottom:0"><b>自動對齊</b>：依聲音大小找出說話的地方，自動排時間。<br><b>跟著播放打點</b>：影片會開始播放，每聽到新的一句就按 <kbd>Enter</kbd>（或「下一句」按鈕），時間最準；按 <kbd>Esc</kbd> 結束。</p>
           </div>
           <div class="split" style="margin-bottom:8px">
             <button id="btnSubAdd" class="sm">＋ 在播放位置加一句</button>
