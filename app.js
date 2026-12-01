@@ -35,7 +35,7 @@ function armed(btn, action, label = '再按一次確認') {
 // 線上版（claude.ai 頁面）不能直接下載，要透過平台的 downloads 功能
 const ONLINE = !!window.__ONLINE_ARTIFACT;
 // 兩個版本共用同一份程式；每次更新都改這個版本號，兩邊畫面右上會顯示，方便確認是不是同一版
-const APP_VERSION = 'v3.4 · 2026-12-01';
+const APP_VERSION = 'v3.5 · 2026-12-01';
 async function download(blob, name) {
   if (ONLINE) {
     const dl = window.claude?.use ? await window.claude.use('downloads') : null;
@@ -949,7 +949,7 @@ function clipsHTML(tr, items) {
     const label = tr.kind === 'text' ? `🔤 ${esc((c.text || '').replace(/\n/g, ' '))}` : `${tr.kind === 'audio' ? '♪ ' : ''}${esc(m?.name || '')}`;
     const tag = (c.vol === 0 ? ' 🔇' : '') + (spd(c) !== 1 ? ` · ${spd(c)}x` : '') + (c.grade?.look && c.grade.look !== 'none' ? ' · 🎨' : '') + (tr.kind === 'video' && !tr.main ? ((c.mode || 'pip') === 'pip' ? ' · 子母畫面' : ' · 全畫面') : '');
     const kfs = (c.kf || []).map(k => `<i class="kfd" style="left:${k.t * pps}px"></i>`).join('');
-    return `<div class="clip ${cls}${on ? ' sel' : ''}" data-id="${c.id}" style="left:${it.start * pps}px;width:${Math.max(6, (it.end - it.start) * pps)}px;${bg}">
+    return `<div class="clip ${cls}${on ? ' sel' : ''}" data-id="${c.id}" title="點一下＝選取｜拖曳＝移動（可上下換軌）｜拖兩側白色把手＝修剪｜Shift／⌘＋點＝多選" style="left:${it.start * pps}px;width:${Math.max(6, (it.end - it.start) * pps)}px;${bg}">
       <div class="h l"></div><div class="h r"></div>${kfs}<div class="lb">${label} · ${(it.end - it.start).toFixed(1)}s${tag}</div></div>`;
   }).join('');
   if (tr.main) h += its.filter(it => it.idx > 0).map(it => {
@@ -2183,6 +2183,8 @@ $('#btnDel').onclick = e => { const n = selIds().size; if (!sel && !n) return to
 $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
 let delArmed = 0;
 addEventListener('keydown', e => {
+  if ($('#help').classList.contains('show')) { if (e.key === 'Escape') $('#help').classList.remove('show'); return; }
+  if (tourI >= 0) { if (e.key === 'Escape') endTour(); return; }
   if ($('#modal').classList.contains('show') || $('#chk').classList.contains('show')) return;
   const tag = document.activeElement?.tagName;
   const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && !['range', 'checkbox', 'color'].includes(document.activeElement.type));
@@ -2190,6 +2192,7 @@ addEventListener('keydown', e => {
   if (mod && e.key.toLowerCase() === 'z') { if (typing) return; e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); $('#btnSaveProj').click(); return; }
   if (typing) return;
+  if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); openHelp(); return; }
   if (e.code === 'Space') { e.preventDefault(); playing ? stop() : play(); }
   else if (e.key === 's' || e.key === 'S') splitAtPlayhead();
   else if (e.key === 'ArrowLeft') { e.preventDefault(); seek(T - (e.shiftKey ? 1 : 1 / 30)); }
@@ -2205,6 +2208,226 @@ addEventListener('keydown', e => {
 });
 addEventListener('beforeunload', e => { if (dirty && S.clips.length) { e.preventDefault(); e.returnValue = ''; } });
 
+// ================= 使用說明、新手導覽、即時提示 =================
+const K = s => `<kbd>${s}</kbd>`;
+const HELP = [
+  { id: 'start', t: '快速上手（5 步）', h: `
+    <h4>第一次用，照這 5 步就能做出一支影片</h4>
+    <ol>
+      <li><b>匯入</b>：按左上「＋ 匯入素材」，或把影片、音樂直接拖進視窗。影片會自動接到時間軸。</li>
+      <li><b>剪掉不要的</b>：播放頭移到要切的地方按 ${K('S')} 分割，選起來按「🗑 刪除」兩下。講話的影片可以用「智能剪輯 → 自動剪掉停頓」。</li>
+      <li><b>加文字</b>：「文字」分頁可以加價格、賣點標籤，或用「一鍵帶貨包裝」全部自動排好。</li>
+      <li><b>加音樂</b>：匯入音樂會自動放到音訊軌；影片的聲音也能當配樂。有人說話時配樂會自動變小。</li>
+      <li><b>匯出</b>：按右上「⤓ 匯出影片」，會先幫你檢查問題、調整音量，再輸出 mp4。</li>
+    </ol>
+    <p>按錯了隨時按 ${K('⌘Z')} 復原。進度會自動存在瀏覽器裡，也可以按「儲存專案」存成檔案。</p>` },
+  { id: 'keys', t: '快捷鍵', h: `
+    <table>
+      <tr><td>${K('空白鍵')}</td><td>播放／暫停</td></tr>
+      <tr><td>${K('S')}</td><td>在播放頭的位置分割片段</td></tr>
+      <tr><td>${K('←')} ${K('→')}</td><td>往前／往後一格（1/30 秒）</td></tr>
+      <tr><td>${K('Shift')}＋${K('←')} ${K('→')}</td><td>往前／往後 1 秒</td></tr>
+      <tr><td>${K('Delete')} 兩下</td><td>刪除選取的片段（選幾段都只要確認一次）</td></tr>
+      <tr><td>${K('⌘Z')}／${K('⇧⌘Z')}</td><td>復原／重做</td></tr>
+      <tr><td>${K('⌘A')}</td><td>全選時間軸上的片段</td></tr>
+      <tr><td>${K('Esc')}</td><td>取消選取</td></tr>
+      <tr><td>${K('⌘S')}</td><td>儲存專案檔</td></tr>
+      <tr><td>${K('?')}</td><td>打開這個使用說明</td></tr>
+    </table>
+    <h4>滑鼠操作</h4>
+    <table>
+      <tr><td>Shift＋點片段</td><td>同一軌從上一段到這一段整排選起來</td></tr>
+      <tr><td>⌘＋點片段</td><td>加選或取消某一段</td></tr>
+      <tr><td>時間軸空白處拖曳</td><td>框選多段</td></tr>
+      <tr><td>拖曳片段</td><td>換順序，或上下拖到別條軌道</td></tr>
+      <tr><td>拖片段兩側的白色把手</td><td>修剪頭尾</td></tr>
+      <tr><td>點或拖時間尺</td><td>移動播放頭</td></tr>
+      <tr><td>在預覽畫面拖文字／子母畫面</td><td>直接調整位置</td></tr>
+    </table>` },
+  { id: 'timeline', t: '時間軸與多軌', h: `
+    <h4>四種軌道</h4>
+    <ul>
+      <li><b>🎬 主影片</b>：片段會自動一段接一段，中間不會有空白。</li>
+      <li><b>🖼 疊加</b>：放在主影片上面，可以做子母畫面或插入其他畫面。按時間軸上方「＋ 影片軌」新增。</li>
+      <li><b>🔤 文字</b>：加文字時自動建立。</li>
+      <li><b>🎵 音訊</b>：配樂、旁白、分離出來的聲音。按「＋ 音訊軌」新增。</li>
+    </ul>
+    <h4>常用動作</h4>
+    <ul>
+      <li><b>分割</b>：播放頭移到位置按 ${K('S')}；有選片段就切那一段，沒選就切主影片。</li>
+      <li><b>修剪</b>：拖片段兩側白色把手，或在右邊輸入「素材從／到」的秒數。</li>
+      <li><b>刪除多段</b>：框選或 Shift／⌘ 點選，再按「🗑 刪除」兩下。</li>
+      <li><b>分離音訊</b>：選影片片段按「分離音訊」，聲音會拆到音訊軌，可以單獨移動。</li>
+      <li><b>軌道左邊的按鈕</b>：🔊 靜音、👁 隱藏畫面、✕ 刪除空的軌道。</li>
+    </ul>` },
+  { id: 'trans', t: '轉場', h: `
+    <ul>
+      <li>主影片兩段之間有一個 <b>＋</b> 小方塊，點它就能選轉場。</li>
+      <li>有 10 種：交叉溶解、黑場、閃白、推移、放大衝入、擦除、圓形展開、模糊等，可以調秒數。</li>
+      <li>「套用到所有片段之間」可以一次全部加上。</li>
+      <li>轉場會讓前後兩段重疊一點，影片總長會稍微變短。</li>
+    </ul>` },
+  { id: 'clip', t: '片段設定（位置、變速、調色）', h: `
+    <p>點時間軸上的片段，右邊就會出現它的設定：</p>
+    <ul>
+      <li><b>畫面位置／放大</b>：橫式影片放進直式畫面時，把樂器移到中間。</li>
+      <li><b>變速</b>：0.25x～3x，慢動作適合撥弦、按鍵特寫，可以保持原本音調。</li>
+      <li><b>調色與風格濾鏡</b>：9 種風格會用目前畫面並排預覽，點一下套用；也能手動調亮度、對比、飽和、色溫、暗角，再一鍵套用到全部片段。</li>
+      <li><b>子母畫面</b>（疊加軌）：大小、位置、外框、圓角、淡入淡出，也可以改成「全畫面」。</li>
+    </ul>` },
+  { id: 'kf', t: '關鍵影格（讓畫面動起來）', h: `
+    <ol>
+      <li>點片段，把播放頭移到想開始動的地方，按右邊「◆ 在播放頭加關鍵影格」。</li>
+      <li>把播放頭移到後面，調整位置、放大或透明度的滑桿，會自動加第二個關鍵影格。</li>
+      <li>按播放，畫面就會在兩點之間平順地移動。</li>
+    </ol>
+    <p>主影片有「慢慢放大」「慢慢縮小」「左右平移」一鍵套用。時間軸片段上的黃色小菱形就是關鍵影格。</p>` },
+  { id: 'text', t: '文字與字卡', h: `
+    <ul>
+      <li>「文字」分頁有 6 種範本：一般文字、價格標籤、重點標籤、規格說明、霓虹標題、彩色大字，會加在播放頭的位置。</li>
+      <li>右邊可以改內容（可以換行）、樣式、字級、顏色，以及出現、消失的動畫（彈出、滑入、打字機……）。</li>
+      <li>文字可以直接在預覽畫面拖曳位置。</li>
+      <li><b>開頭字卡</b>：填商品名稱和副標題，影片一開始會出現。<b>浮水印</b>：右下角店名。</li>
+    </ul>` },
+  { id: 'pack', t: '一鍵帶貨包裝', h: `
+    <ol>
+      <li>在「文字」分頁填商品名稱、價格、賣點（一行一個）、結尾引導。${ONLINE ? '也可以先按「✨ 幫我寫文案」讓 Claude 寫好。' : ''}</li>
+      <li>按「一鍵套用」：自動改成直式、加字卡、價格和賣點依序出現（有提示音效）、結尾引導、調色、慢慢放大、淡入淡出轉場。</li>
+      <li>不滿意可以改欄位再按一次（會先清掉上次加的），或按 ${K('⌘Z')} 還原。</li>
+    </ol>` },
+  { id: 'music', t: '配樂、旁白與聲音', h: `
+    <ul>
+      <li><b>加配樂</b>：匯入音樂會自動放到音訊軌，比影片短會重複接上、結尾淡出。素材卡片上的「聲音當配樂」可以拿影片的聲音當配樂。</li>
+      <li><b>自動避讓</b>：有人說話時配樂自動變小，可以在「配樂」分頁調整變小到多少；個別配樂片段可以在右邊關掉避讓。</li>
+      <li><b>片段卡點</b>：讓主影片每段的結尾對齊音樂節拍。</li>
+      <li><b>錄旁白</b>：${ONLINE ? '公開版不能使用麥克風錄音，請用電腦版或網頁版。' : '按「🎙 錄音」，倒數 3 秒後邊看邊講，再按一次停止，錄音會放到音訊軌。建議戴耳機。'}</li>
+      <li>每個剪接點會自動加很短的淡入淡出，不會有「啪」聲。</li>
+    </ul>` },
+  { id: 'subs', t: '字幕', h: `
+    <ul>
+      ${ONLINE ? '' : '<li><b>AI 自動上字幕</b>：「AI 字幕」分頁按「開始辨識」，第一次會下載模型（約 200～500MB），會自動轉成繁體。</li>'}
+      <li><b>貼講稿自動對齊</b>：把講的內容貼上，按「自動對齊成字幕」，會找出說話的段落把字幕排上去。${ONLINE ? '也可以按「🎤 用說的輸入」。' : ''}</li>
+      <li>每句字幕都可以修改文字，或用「起點／終點←播放頭」對準時間。</li>
+      <li><b>字幕樣式</b>：一般、卡拉 OK（逐字變色）、彈出、大字分段，可以選強調色。</li>
+      <li>剪輯改過之後，按「依目前剪輯重排字幕」讓 AI 字幕重新對齊。</li>
+      <li>「下載字幕檔」可以存成 .srt，上傳到 YouTube 用。</li>
+    </ul>` },
+  { id: 'smart', t: '智能剪輯（剪停頓、找精華）', h: `
+    <h4>自動剪掉停頓</h4>
+    <ul><li>找出沒聲音、沒講話的地方剪掉，適合開箱、講解影片。剪太多就改「寬鬆」，剪太少就改「嚴格」。</li>
+    <li>剪完會變成很多段；要刪其中幾段，用框選或 Shift 點選，再一次刪除。</li></ul>
+    <h4>演奏／試音找精華</h4>
+    <ul><li>分析音量和音符密度，挑出最精彩的段落，可以對齊節拍，再「加到時間軸」。</li></ul>` },
+  { id: 'export', t: '畫面比例與匯出', h: `
+    <ul>
+      <li><b>畫面比例</b>：9:16（Reels／抖音）、1:1（蝦皮）、4:5（IG 貼文）、16:9（YouTube）。橫式影片放進直式畫面可以選模糊背景、裁切或黑邊。</li>
+      <li><b>匯出前檢查</b>：會提醒黑畫面、沒聲音、太短的碎片、沒填商品名稱，並自動把音量調到短影音平台的標準。</li>
+      <li>匯出是邊播邊錄，1 分鐘影片大約要 1 分鐘，<b>匯出時請停留在這個分頁</b>。</li>
+    </ul>` },
+  { id: 'project', t: '存檔與專案檔', h: `
+    <ul>
+      <li>進度會自動存在這個瀏覽器裡；下次匯入同樣的影片，會問你要不要接著剪。</li>
+      <li><b>儲存專案</b>（${K('⌘S')}）會存成 .json 檔，換電腦或清掉瀏覽器資料也不怕。</li>
+      <li><b>開啟專案</b>時，把專案檔和用到的影片、音樂<b>一起選取</b>。</li>
+      <li>專案檔不包含影片本身，請保留原始檔案。</li>
+    </ul>` },
+  { id: 'faq', t: '常見問題', h: `
+    <ul>
+      <li><b>影片匯入失敗？</b>部分 iPhone 拍的 HEVC 影片 Chrome 打不開，可以改用 Safari，或先轉成一般 mp4。</li>
+      <li><b>播放有點卡？</b>同時疊很多層畫面時比較吃效能；匯出的影片不受預覽卡頓影響，但匯出時不要切換分頁。</li>
+      <li><b>匯出的是 webm？</b>代表瀏覽器不支援 mp4 錄製，請用新版 Chrome 或 Safari。</li>
+      <li><b>刪錯了？</b>按 ${K('⌘Z')} 復原，最多可以回到 150 步前。</li>
+    </ul>` },
+];
+const PANE_HELP = { 'p-media': 'start', 'p-ai': 'subs', 'p-hl': 'smart', 'p-text': 'text', 'p-music': 'music', 'p-out': 'export' };
+function openHelp(id = 'start') {
+  $('#helpSearch').value = '';
+  renderHelp(id);
+  $('#help').classList.add('show');
+}
+function renderHelp(id, q = '') {
+  const list = q ? HELP.filter(x => (x.t + x.h.replace(/<[^>]+>/g, '')).toLowerCase().includes(q.toLowerCase())) : HELP;
+  $('#helpNav').innerHTML = HELP.map(x => `<button data-h="${x.id}" class="${!q && x.id === id ? 'on' : ''}">${x.t}</button>`).join('');
+  $('#helpContent').innerHTML = q
+    ? (list.length ? list.map(x => `<h3>${x.t}</h3>${x.h}`).join('<hr style="border-color:#2a2c32">') : `<p class="hint">找不到「${esc(q)}」，換個關鍵字試試，例如：刪除、轉場、字幕、音量。</p>`)
+    : `<h3>${HELP.find(x => x.id === id).t}</h3>${HELP.find(x => x.id === id).h}`;
+  $('#helpContent').scrollTop = 0;
+}
+$('#btnHelp').onclick = () => openHelp();
+$('#helpClose').onclick = () => $('#help').classList.remove('show');
+$('#help').addEventListener('click', e => { if (e.target.id === 'help') $('#help').classList.remove('show'); });
+$('#helpNav').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { $('#helpSearch').value = ''; renderHelp(b.dataset.h); } });
+$('#helpSearch').addEventListener('input', e => { const q = e.target.value.trim(); renderHelp('start', q); });
+$('#helpTour').onclick = () => { $('#help').classList.remove('show'); startTour(); };
+// 每個功能區標題旁邊加一個「?」，點了直接打開那一段說明
+for (const [pane, id] of Object.entries(PANE_HELP)) {
+  if (!$(`#${pane} h3`)) $(`#${pane}`).insertAdjacentHTML('afterbegin', '<h3>素材</h3>');
+  const h3 = $(`#${pane} h3`);
+  h3.insertAdjacentHTML('beforeend', `<button class="qh" data-helpid="${id}" title="這裡怎麼用？">?</button>`);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-helpid]'); if (b) openHelp(b.dataset.helpid); });
+
+// ---- 滑過按鈕時，在預覽下方顯示「這是做什麼的」 ----
+const TIPS = {
+  '#btnImport': '匯入影片或音樂（也可以直接把檔案拖進視窗）',
+  '#btnOpenProj': '開啟之前存的專案檔，記得連同影片一起選取',
+  '#btnSaveProj': '把目前的剪輯存成專案檔（⌘S），換電腦也能接著剪',
+  '#btnExport': '匯出 mp4：會先檢查問題、自動調整音量',
+  '#btnPlay': '播放／暫停（空白鍵）',
+  '#btnHome': '回到影片開頭',
+  '#btnSplit': '在播放頭的位置分割片段（快捷鍵 S）',
+  '#btnLeft': '把選取的主影片片段往前移一格',
+  '#btnRight': '把選取的主影片片段往後移一格',
+  '#btnDetach': '把影片的聲音拆到音訊軌，可以單獨移動、修剪',
+  '#btnVO2': '邊看影片邊錄旁白，錄好自動放到音訊軌',
+  '#btnAddV': '新增疊加影片軌：做子母畫面或插入其他畫面',
+  '#btnAddA': '新增音訊軌：放更多配樂或音效',
+  '#tlZoom': '放大縮小時間軸，片段很多時拉大比較好點',
+  '#btnDel': '刪除選取的片段或轉場（按兩下確認；可以先框選多段）',
+  '#ruler': '點或拖曳這裡移動播放頭',
+  '#cv': '預覽畫面：文字和子母畫面可以直接拖曳位置',
+};
+for (const [sel2, tip] of Object.entries(TIPS)) { const el = $(sel2); if (el && !el.title) el.title = tip; else if (el) el.title = tip; }
+$$('#tabs button').forEach(b => { b.title = { media: '匯入的影片和音樂', ai: '自動上字幕、手動編輯字幕', hl: '自動剪掉停頓、找演奏精華', text: '加文字、開頭字卡、一鍵帶貨包裝', music: '配樂、錄旁白、自動避讓、卡點', out: '畫面比例和匯出設定' }[b.dataset.tab] || ''; });
+const TIP_DEFAULT = '空白鍵 播放　S 分割　Delete 兩下 刪除　⌘Z 復原　? 使用說明';
+$('#tipbar').textContent = TIP_DEFAULT;
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest('[title]');
+  $('#tipbar').textContent = el && el.title ? '💡 ' + el.title : TIP_DEFAULT;
+});
+
+// ---- 第一次使用的新手導覽 ----
+const TOUR = [
+  ['#btnImport', '👋 歡迎使用小白剪輯！先從這裡<b>匯入影片和音樂</b>，也可以直接把檔案拖進視窗。影片會自動接到時間軸。'],
+  ['#tabs', '左邊是<b>功能區</b>：字幕、智能剪輯（自動剪停頓、找精華）、文字（一鍵帶貨包裝）、配樂、畫面比例。每一區標題旁的 <b>?</b> 可以看說明。'],
+  ['#stage', '中間是<b>預覽畫面</b>。按空白鍵播放；文字和子母畫面可以直接在畫面上拖曳。'],
+  ['#tl', '下面是<b>時間軸</b>。拖片段換順序、拖兩側把手修剪、按 S 分割；在空白處拖曳可以<b>框選多段</b>一次刪除。'],
+  ['#right', '點了片段之後，右邊會出現它的<b>設定</b>：位置、音量、變速、調色、關鍵影格、轉場。'],
+  ['#btnExport', '做好了按這裡<b>匯出 mp4</b>，會先幫你檢查問題、調整音量。'],
+  ['#btnHelp', '忘記怎麼用時，按這裡或鍵盤的 <b>?</b> 打開使用說明。滑鼠移到按鈕上，預覽下方也會告訴你它是做什麼的。'],
+];
+let tourI = -1;
+function showTourStep() {
+  const [sel3, text] = TOUR[tourI], el = $(sel3);
+  if (!el) return nextTour();
+  const r = el.getBoundingClientRect(), hole = $('#tourHole'), bub = $('#tourBubble');
+  Object.assign(hole.style, { display: 'block', left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' });
+  $('#tourText').innerHTML = text; $('#tourStep').textContent = `${tourI + 1} / ${TOUR.length}`;
+  $('#tourNext').textContent = tourI === TOUR.length - 1 ? '開始使用' : '下一步';
+  bub.style.display = 'block';
+  const bw = bub.offsetWidth, bh = bub.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let top = r.bottom + 14; if (top + bh > vh - 10) top = r.top - bh - 14; if (top < 10) top = Math.min(vh - bh - 10, r.top + 20);
+  bub.style.left = clamp(r.left + r.width / 2 - bw / 2, 10, vw - bw - 10) + 'px'; bub.style.top = top + 'px';
+}
+function startTour() { tourI = 0; showTourStep(); }
+function endTour() { tourI = -1; $('#tourHole').style.display = 'none'; $('#tourBubble').style.display = 'none'; try { localStorage.setItem('xiaobai-tour-done', '1'); } catch (e) {} }
+function nextTour() { tourI++; if (tourI >= TOUR.length) endTour(); else showTourStep(); }
+$('#tourNext').onclick = nextTour;
+$('#tourSkip').onclick = endTour;
+addEventListener('resize', () => { if (tourI >= 0) showTourStep(); });
+let tourSeen = false; try { tourSeen = !!localStorage.getItem('xiaobai-tour-done'); } catch (e) { tourSeen = true; }
+if (!tourSeen) setTimeout(startTour, 700);
+
 // ================= 全部重畫 =================
 // 三個地方用同一份程式：claude.ai 公開版、GitHub 網頁版、自己電腦上的電腦版
 const EDITION = ONLINE ? '公開版' : /github\.io$/.test(location.hostname) ? '網頁版' : '電腦版';
@@ -2213,4 +2436,4 @@ function renderAll() { renderMedia(); renderSettings(); renderSubs(); renderTime
 renderAll();
 
 // 給測試用
-window.__editor = { setSample: f => { sampleFn = f; $('#aiCopyBox').hidden = false; }, S, layout, importFiles: (f, a) => { beforeFirstImport(f); return importFiles(f, a); }, seek, play, stop, total, placeMedia, addMusic, addText, detachAudio, POOL, pv, preflight, estimateLoudness, projectData, applyProject, get T() { return T; }, select: id => { sel = { type: 'clip', id }; renderAll(); } };
+window.__editor = { startTour: () => startTour(), openHelp: id => openHelp(id), setSample: f => { sampleFn = f; $('#aiCopyBox').hidden = false; }, S, layout, importFiles: (f, a) => { beforeFirstImport(f); return importFiles(f, a); }, seek, play, stop, total, placeMedia, addMusic, addText, detachAudio, POOL, pv, preflight, estimateLoudness, projectData, applyProject, get T() { return T; }, select: id => { sel = { type: 'clip', id }; renderAll(); } };

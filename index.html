@@ -138,6 +138,22 @@ kbd{background:#2b2e35;border:1px solid var(--line);border-radius:4px;padding:0 
   #tl{height:260px}
   #tlbar{flex-wrap:wrap}
 }
+.help-card{width:820px!important;max-width:calc(100vw - 32px)}
+.help-body{display:grid;grid-template-columns:180px 1fr;gap:14px;height:min(62vh,560px)}
+#helpNav{overflow:auto;border-right:1px solid var(--line);padding-right:8px;display:flex;flex-direction:column;gap:2px}
+#helpNav button{text-align:left;border:0;background:none;padding:6px 8px;font-size:13px}
+#helpNav button.on{background:var(--panel2);color:var(--acc);font-weight:700}
+#helpContent{overflow:auto;padding-right:6px;font-size:14px;line-height:1.75}
+#helpContent h4{margin:14px 0 6px;font-size:15px;color:var(--acc)}
+#helpContent ul{margin:4px 0 8px;padding-left:20px}
+#helpContent table{border-collapse:collapse;width:100%;font-size:13px}
+#helpContent td{border-bottom:1px solid #2a2c32;padding:5px 6px;vertical-align:top}
+#helpContent td:first-child{white-space:nowrap;width:1%}
+.qh{padding:0 6px;margin-left:6px;font-size:11px;border-radius:50%;vertical-align:middle;color:var(--mute)}
+#tipbar{max-width:60%;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tourHole{position:fixed;display:none;z-index:70;border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.62);outline:2px solid var(--acc);pointer-events:none;transition:all .25s}
+#tourBubble{position:fixed;display:none;z-index:71;width:320px;max-width:calc(100vw - 24px);background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.5);line-height:1.7}
+@media (max-width:700px){.help-body{grid-template-columns:1fr}#helpNav{flex-direction:row;flex-wrap:wrap;border:0;max-height:90px}}
 #hidden{position:fixed;left:-9999px;top:0;width:2px;height:2px;overflow:hidden}
 </style>
 </head>
@@ -150,6 +166,7 @@ kbd{background:#2b2e35;border:1px solid var(--line);border-radius:4px;padding:0 
     </div>
     <div class="brand">小白剪輯 <span>AI</span> <small id="verTag" class="hint" style="font-weight:400"></small></div>
     <div class="row" style="gap:28px">
+      <button id="btnHelp" title="使用說明、快捷鍵、各功能怎麼用（鍵盤按 ? 也可以打開）">❓ 使用說明</button>
       <div class="row">
         <button id="btnUndo" title="⌘Z">↶ 復原</button>
         <button id="btnRedo" title="⇧⌘Z">↷ 重做</button>
@@ -367,7 +384,7 @@ kbd{background:#2b2e35;border:1px solid var(--line);border-radius:4px;padding:0 
           <button id="btnPlay" class="pri" style="min-width:86px">▶ 播放</button>
           <span id="time">00:00.0 / 00:00.0</span>
         </div>
-        <span class="hint"><kbd>空白鍵</kbd> 播放　<kbd>S</kbd> 分割　<kbd>←</kbd><kbd>→</kbd> 微調</span>
+        <span id="tipbar" class="hint"></span>
       </div>
     </section>
 
@@ -421,6 +438,14 @@ kbd{background:#2b2e35;border:1px solid var(--line);border-radius:4px;padding:0 
 <input type="file" id="file" multiple accept="video/*,audio/*" hidden>
 <input type="file" id="projFile" multiple accept=".json,application/json,video/*,audio/*" hidden>
 <div id="hidden"></div>
+<div id="help" class="mwrap"><div class="card help-card">
+  <div class="split" style="margin-bottom:10px"><h3 style="margin:0">❓ 使用說明</h3><button id="helpClose" class="sm">關閉</button></div>
+  <input id="helpSearch" placeholder="搜尋，例如：轉場、刪除、字幕、匯出" style="width:100%;margin-bottom:10px">
+  <div class="help-body"><nav id="helpNav"></nav><div id="helpContent"></div></div>
+  <div class="split" style="margin-top:10px"><button id="helpTour" class="sm">▶ 重新看一次新手導覽</button><span class="hint">鍵盤按 <kbd>?</kbd> 隨時打開這裡</span></div>
+</div></div>
+<div id="tourHole"></div>
+<div id="tourBubble"><div id="tourText"></div><div class="split" style="margin-top:12px"><button id="tourSkip" class="sm">跳過導覽</button><span class="row" style="gap:10px"><span id="tourStep" class="hint"></span><button id="tourNext" class="pri sm">下一步</button></span></div></div>
 <div id="toasts"></div>
 <script type="module" src="app.js"></script>
 </body>
