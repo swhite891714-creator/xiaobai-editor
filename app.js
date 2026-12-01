@@ -35,7 +35,7 @@ function armed(btn, action, label = '再按一次確認') {
 // 線上版（claude.ai 頁面）不能直接下載，要透過平台的 downloads 功能
 const ONLINE = !!window.__ONLINE_ARTIFACT;
 // 兩個版本共用同一份程式；每次更新都改這個版本號，兩邊畫面右上會顯示，方便確認是不是同一版
-const APP_VERSION = 'v3.3 · 2026-12-01';
+const APP_VERSION = 'v3.4 · 2026-12-01';
 async function download(blob, name) {
   if (ONLINE) {
     const dl = window.claude?.use ? await window.claude.use('downloads') : null;
@@ -67,6 +67,8 @@ const S = { media: [], tracks: newTracks(), clips: [], subs: [], set: structured
 const PCM = new Map(); // mediaId -> Float32Array(16kHz 單聲道)
 const TEXTBOX = new Map(); // clipId -> 文字在畫面上的範圍（拖曳用）
 let sel = null, dirty = false, pps = 40; // sel = {type:'clip'|'trans', id}
+const multi = new Set(); // 一次選多段（Shift／⌘ 點選、框選、全選）
+const selIds = () => { const s = new Set(multi); if (sel?.type === 'clip') s.add(sel.id); return s; };
 const media = id => S.media.find(m => m.id === id);
 const track = id => S.tracks.find(t => t.id === id);
 const mainTrack = () => S.tracks.find(t => t.main);
@@ -83,6 +85,7 @@ function restoreSnap(str) {
   const o = JSON.parse(str);
   S.tracks = o.tracks; S.clips = o.clips; S.subs = o.subs; S.set = o.set;
   if (sel?.type === 'clip' && !selectedClip()) sel = null;
+  for (const id of [...multi]) if (!S.clips.some(c => c.id === id)) multi.delete(id);
   if (sel?.type === 'trans' && !S.clips.find(c => c.id === sel.id)) sel = null;
   T = clamp(T, 0, total()); changed(); syncMedia(false);
 }
@@ -642,7 +645,7 @@ cv.addEventListener('pointerdown', e => {
   if (!hit) return;
   e.preventDefault();
   const c = hit.c, isText = hit.tr.kind === 'text', kx = isText ? 'x' : 'px', ky = isText ? 'y' : 'py', tl = T - hit.start;
-  sel = { type: 'clip', id: c.id }; renderTimeline(); renderProps();
+  (multi.clear(), sel = { type: 'clip', id: c.id }); renderTimeline(); renderProps();
   pushUndo();
   const o = { x: pv(c, kx, tl), y: pv(c, ky, tl) };
   const mv = ev => {
@@ -728,7 +731,7 @@ function placeMedia(m, where, t) {
       if (tr.kind === 'video') c.mode = 'pip';
       S.clips.push(c); placeFree(c);
     }
-    sel = { type: 'clip', id: c.id };
+    (multi.clear(), sel = { type: 'clip', id: c.id });
   });
 }
 function addMusic(m, muteMain, quiet) {
@@ -752,7 +755,7 @@ function addText(pre) {
   mut(() => {
     const tr = freeTrackOf('text', T, T + 3);
     const c = { id: uid(), trackId: tr.id, kind: 'text', start: T, in: 0, out: 3, text: pre.text, style: pre.style, size: pre.size || 56, x: 0.5, y: pre.y ?? 0.5, anim: structuredClone(pre.anim || { in: 'pop', out: 'fade' }) };
-    S.clips.push(c); placeFree(c); sel = { type: 'clip', id: c.id };
+    S.clips.push(c); placeFree(c); (multi.clear(), sel = { type: 'clip', id: c.id });
   });
   toast('已加入文字：在右邊改內容，或直接在預覽畫面拖曳位置');
   setTimeout(() => { const ta = $('#pText'); if (ta) { ta.focus(); ta.select(); } }, 50);
@@ -863,10 +866,10 @@ function deleteSel() {
     const c = S.clips.find(x => x.id === sel.id); if (!c) return;
     stop(); mut(() => { delete c.trans; sel = null; }); toast('已移除轉場'); return;
   }
-  const c = selectedClip(); if (!c) return;
-  stop(); mut(() => { S.clips = S.clips.filter(x => x !== c); sel = null; });
+  const ids = selIds(); if (!ids.size) return;
+  stop(); mut(() => { S.clips = S.clips.filter(x => !ids.has(x.id)); sel = null; multi.clear(); });
   seek(clamp(T, 0, total()));
-  toast('已刪除（可按 ⌘Z 復原）');
+  toast(ids.size > 1 ? `已刪除 ${ids.size} 段（可按 ⌘Z 復原）` : '已刪除（可按 ⌘Z 復原）');
 }
 function detachAudio() {
   const c = selectedClip();
@@ -937,11 +940,11 @@ function renderTimeline() {
   updatePlayhead();
 }
 function clipsHTML(tr, items) {
-  const its = items.filter(it => it.tr === tr);
+  const its = items.filter(it => it.tr === tr), ON = selIds();
   if (!its.length) return `<div class="empty-tl">${tr.main ? '匯入影片後會接在這裡' : tr.kind === 'video' ? '把素材拖到這裡＝疊加畫面（子母畫面）' : tr.kind === 'text' ? '從左邊「文字」分頁加文字' : '把影片或音樂拖到這裡＝只用聲音'}</div>`;
   let h = its.map(it => {
     const c = it.c, m = media(c.mediaId), cls = tr.main ? 'v' : tr.kind === 'audio' ? 'a' : tr.kind === 'text' ? 't' : 'o';
-    const on = sel?.type === 'clip' && sel.id === c.id;
+    const on = ON.has(c.id);
     const bg = (tr.kind === 'video') && m?.thumb ? `background-image:url(${m.thumb})` : '';
     const label = tr.kind === 'text' ? `🔤 ${esc((c.text || '').replace(/\n/g, ' '))}` : `${tr.kind === 'audio' ? '♪ ' : ''}${esc(m?.name || '')}`;
     const tag = (c.vol === 0 ? ' 🔇' : '') + (spd(c) !== 1 ? ` · ${spd(c)}x` : '') + (c.grade?.look && c.grade.look !== 'none' ? ' · 🎨' : '') + (tr.kind === 'video' && !tr.main ? ((c.mode || 'pip') === 'pip' ? ' · 子母畫面' : ' · 全畫面') : '');
@@ -978,18 +981,18 @@ $('#ruler').addEventListener('pointerdown', e => {
 });
 $('#rows').addEventListener('pointerdown', e => {
   const tm = e.target.closest('.tmk');
-  if (tm) { e.preventDefault(); sel = { type: 'trans', id: tm.dataset.trans }; const it = layout().find(i => i.c.id === tm.dataset.trans); renderTimeline(); renderProps(); if (it) seek(Math.max(0, it.start - 0.5)); return; }
+  if (tm) { e.preventDefault(); multi.clear(); sel = { type: 'trans', id: tm.dataset.trans }; const it = layout().find(i => i.c.id === tm.dataset.trans); renderTimeline(); renderProps(); if (it) seek(Math.max(0, it.start - 0.5)); return; }
   const sb = e.target.closest('.sblk');
   if (sb) { seek(S.subs[+sb.dataset.i].start + 0.01); showTab('ai'); return; }
   const blk = e.target.closest('.clip');
-  if (!blk) { sel = null; renderTimeline(); renderProps(); seek(xToT(e)); return; }
+  if (!blk) { e.preventDefault(); startMarquee(e); return; }
   const c = S.clips.find(x => x.id === blk.dataset.id); if (!c) return;
   e.preventDefault();
   if (e.target.classList.contains('h')) return startTrim(e, c, e.target.classList.contains('l') ? 'l' : 'r');
   startDrag(e, c, blk);
 });
 function startTrim(e, c, side) {
-  stop(); pushUndo(); sel = { type: 'clip', id: c.id }; lockPps = pps;
+  stop(); pushUndo(); (multi.clear(), sel = { type: 'clip', id: c.id }); lockPps = pps;
   const x0 = e.clientX, o = { in: c.in, out: c.out, start: c.start || 0 }, dur = mdur(c), sp = spd(c);
   const free = !track(c.trackId).main;
   let lo = 0, hi = Infinity;
@@ -1017,6 +1020,50 @@ function startTrim(e, c, side) {
   const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); lockPps = 0; changed(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
+// 點選片段：一般點＝只選這段；⌘／Ctrl 點＝加選或取消；Shift 點＝同一軌整排選起來
+function clickSelect(c, ev) {
+  const mod = ev.metaKey || ev.ctrlKey, prev = selectedClip();
+  if (ev.shiftKey && prev && prev.trackId === c.trackId && prev !== c) {
+    const its = layout().filter(i => i.c.trackId === c.trackId).sort((a, b) => a.start - b.start);
+    const a = its.findIndex(i => i.c === prev), b = its.findIndex(i => i.c === c);
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) multi.add(its[i].c.id);
+  } else if (mod || ev.shiftKey) {
+    if (prev) multi.add(prev.id);
+    if (multi.has(c.id) && multi.size > 1) {
+      multi.delete(c.id);
+      const n = [...multi][0]; sel = n ? { type: 'clip', id: n } : null;
+      renderTimeline(); renderProps(); return;
+    }
+    multi.add(c.id);
+  } else multi.clear();
+  sel = { type: 'clip', id: c.id };
+  renderTimeline(); renderProps();
+  if (!mod && !ev.shiftKey) seek(xToT(ev));
+  else if (selIds().size > 1) toast(`已選取 ${selIds().size} 段`, 'info', 1500);
+}
+// 在時間軸空白處拖曳＝框選
+function startMarquee(e) {
+  const x0 = e.clientX, y0 = e.clientY, add = e.shiftKey || e.metaKey || e.ctrlKey; let box = null;
+  const hits = r => $$('#rows .clip').filter(el => { const b = el.getBoundingClientRect(); return !(b.right < r.left || b.left > r.right || b.bottom < r.top || b.top > r.bottom); }).map(el => el.dataset.id);
+  const mv = ev => {
+    if (!box && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+    if (!box) { box = document.createElement('div'); box.className = 'marquee'; document.body.appendChild(box); }
+    Object.assign(box.style, { left: Math.min(x0, ev.clientX) + 'px', top: Math.min(y0, ev.clientY) + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: Math.abs(ev.clientY - y0) + 'px' });
+    const inBox = new Set(hits(box.getBoundingClientRect())), keep = add ? selIds() : new Set();
+    $$('#rows .clip').forEach(el => el.classList.toggle('sel', inBox.has(el.dataset.id) || keep.has(el.dataset.id)));
+  };
+  const up = ev => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+    if (!box) { if (!add) { sel = null; multi.clear(); } renderTimeline(); renderProps(); seek(xToT(ev)); return; }
+    const ids = hits(box.getBoundingClientRect()); box.parentNode.removeChild(box);
+    if (add && sel?.type === 'clip') multi.add(sel.id); else if (!add) multi.clear();
+    ids.forEach(id => multi.add(id));
+    const first = [...multi][0]; sel = first ? { type: 'clip', id: first } : null;
+    renderTimeline(); renderProps();
+    if (multi.size > 1) toast(`已選取 ${multi.size} 段，按「刪除」或 Delete 鍵兩下可以一次刪掉`, 'info', 3500);
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
 function snapStart(c, s) {
   const len = clen(c), thr = 8 / pps;
   const cands = [0, T];
@@ -1038,7 +1085,7 @@ function startDrag(e, c, blk) {
   };
   const up = ev => {
     removeEventListener('pointermove', mv); removeEventListener('pointerup', up); markRow(null);
-    if (!moved) { sel = { type: 'clip', id: c.id }; renderTimeline(); renderProps(); seek(xToT(ev)); return; }
+    if (!moved) { clickSelect(c, ev); return; }
     const target = rowAt(ev.clientY) || tr0;
     const isText = tr0.kind === 'text';
     if ((target.kind === 'text') !== isText) { toast(isText ? '文字只能放在文字軌' : '影片和聲音不能放到文字軌', 'warn'); renderTimeline(); return; }
@@ -1061,7 +1108,7 @@ function startDrag(e, c, blk) {
         c.start = snapStart(c, newStart);
         placeFree(c);
       }
-      sel = { type: 'clip', id: c.id };
+      (multi.clear(), sel = { type: 'clip', id: c.id });
     });
   };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
@@ -1175,6 +1222,7 @@ function renderLookPreviews(c) {
 function renderProps() {
   const box = $('#props');
   if (sel?.type === 'trans') return renderTransProps(box);
+  if (selIds().size > 1) return renderMultiProps(box);
   const c = selectedClip();
   if (!c) {
     box.innerHTML = `<h3>設定</h3><p class="hint">點時間軸上的片段或轉場方塊，可以在這裡調整。</p>
@@ -1270,6 +1318,21 @@ function renderProps() {
   if ($('#pReset')) $('#pReset').onclick = () => mut(() => { delete c.cx; delete c.cy; delete c.zoom; delete c.kf; });
   if ($('#pDetach')) $('#pDetach').onclick = detachAudio;
   if ($('#pFill')) $('#pFill').onclick = () => fillToEnd(c);
+}
+function renderMultiProps(box) {
+  const ids = selIds(), list = S.clips.filter(c => ids.has(c.id)), its = layout().filter(i => ids.has(i.c.id));
+  const sum = its.reduce((a, i) => a + i.end - i.start, 0), withAudio = list.filter(c => c.mediaId);
+  box.innerHTML = `<h3>已選取 ${list.length} 段</h3><p class="hint">合計 ${sum.toFixed(1)} 秒</p>
+    <div class="box"><div class="split"><button id="mClear" class="sm">取消選取</button><button id="mDel" class="sm danger">🗑 刪除這 ${list.length} 段</button></div></div>
+    ${withAudio.length ? `<div class="box"><b>一起調整</b>${sl('mvol', '音量', 0, 2, 0.05, withAudio[0].vol ?? 1, pct)}</div>` : ''}
+    <div class="box"><b>多選小技巧</b><p class="hint">• <b>Shift＋點</b>：同一軌從上一段到這一段整排選起來<br>• <b>⌘＋點</b>：加選或取消某一段<br>• <b>在時間軸空白處拖曳</b>：框選<br>• <b>⌘A</b>：全選　<b>Esc</b>：取消選取<br>• 刪錯了按 <b>⌘Z</b> 復原</p></div>`;
+  $('#mClear').onclick = () => { multi.clear(); sel = null; renderTimeline(); renderProps(); };
+  $('#mDel').onclick = e => armed(e.target, deleteSel, `確定刪除 ${list.length} 段？再按一次`);
+  $('#props [data-key="mvol"]')?.addEventListener('input', e => {
+    const v = parseFloat(e.target.value);
+    soft(() => withAudio.forEach(c => { c.vol = v; }));
+    const b = $('#props [data-show="mvol"]'); if (b) b.textContent = pct(v);
+  });
 }
 function renderTransProps(box) {
   const items = layout(), it = items.find(i => i.c.id === sel.id);
@@ -1807,7 +1870,7 @@ async function toggleVO() {
     const file = new File(ch, `旁白_${stamp}.${ext}`, { type });
     try { await addMedia(file, false); } catch (e) { return toast('錄音存檔失敗：' + e.message, 'err'); }
     const m = S.media[S.media.length - 1];
-    mut(() => { const tr = freeTrackOf('audio', t0, t0 + m.duration); const c = { id: uid(), trackId: tr.id, mediaId: m.id, start: t0, in: 0, out: m.duration, duck: false }; S.clips.push(c); placeFree(c); sel = { type: 'clip', id: c.id }; });
+    mut(() => { const tr = freeTrackOf('audio', t0, t0 + m.duration); const c = { id: uid(), trackId: tr.id, mediaId: m.id, start: t0, in: 0, out: m.duration, duck: false }; S.clips.push(c); placeFree(c); (multi.clear(), sel = { type: 'clip', id: c.id }); });
     toast(`旁白已放到音訊軌（${m.duration.toFixed(1)} 秒），配樂會自動避讓`);
   };
 }
@@ -2116,7 +2179,7 @@ $('#btnRight').onclick = () => moveClip(1);
 $('#btnDetach').onclick = detachAudio;
 $('#btnAddV').onclick = () => { mut(() => addTrack('video')); toast('已新增疊加影片軌，把素材拖上去就是子母畫面'); };
 $('#btnAddA').onclick = () => { mut(() => addTrack('audio')); toast('已新增音訊軌'); };
-$('#btnDel').onclick = e => { if (!sel) return toast('先點選一個片段或轉場', 'warn'); armed(e.target, deleteSel, '再按一次刪除'); };
+$('#btnDel').onclick = e => { const n = selIds().size; if (!sel && !n) return toast('先點選片段或轉場（可以框選多段）', 'warn'); armed(e.target, deleteSel, n > 1 ? `刪除 ${n} 段？再按一次` : '再按一次刪除'); };
 $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
 let delArmed = 0;
 addEventListener('keydown', e => {
@@ -2132,10 +2195,13 @@ addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft') { e.preventDefault(); seek(T - (e.shiftKey ? 1 : 1 / 30)); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); seek(T + (e.shiftKey ? 1 : 1 / 30)); }
   else if (e.key === 'Delete' || e.key === 'Backspace') {
-    if (!sel) return;
+    if (!sel && !multi.size) return;
+    const n = selIds().size;
     if (Date.now() - delArmed < 2000) { delArmed = 0; deleteSel(); }
-    else { delArmed = Date.now(); toast('再按一次 Delete 確認刪除', 'warn', 2000); }
+    else { delArmed = Date.now(); toast(n > 1 ? `再按一次 Delete，一次刪除 ${n} 段` : '再按一次 Delete 確認刪除', 'warn', 2000); }
   }
+  else if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); S.clips.forEach(c => multi.add(c.id)); sel = S.clips[0] ? { type: 'clip', id: S.clips[0].id } : null; renderTimeline(); renderProps(); toast(`已全選 ${multi.size} 段`, 'info', 1800); }
+  else if (e.key === 'Escape') { multi.clear(); sel = null; renderTimeline(); renderProps(); }
 });
 addEventListener('beforeunload', e => { if (dirty && S.clips.length) { e.preventDefault(); e.returnValue = ''; } });
 
